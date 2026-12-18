@@ -86,10 +86,7 @@ struct M6BatteryApp: App {
         MenuBarExtra {
             PanelView(model: model)
         } label: {
-            HStack(spacing: 3) {
-                Image(systemName: model.charging ? "bolt.fill" : "computermouse.fill")
-                Text(model.menuBarText)
-            }
+            Image(nsImage: model.menuBarIcon)
         }
         .menuBarExtraStyle(.window)
     }
@@ -97,10 +94,15 @@ struct M6BatteryApp: App {
 
 final class MouseModel: ObservableObject {
     private let hid = M6HID()
+    private let systemBattery = SystemBattery()
     private var timer: Timer?
 
     init() {
-        hid.onUpdate = { [weak self] in self?.objectWillChange.send() }
+        UserDefaults.standard.register(defaults: ["showPercent": true, "systemBattery": true])
+        hid.onUpdate = { [weak self] in
+            self?.syncSystemBattery()
+            self?.objectWillChange.send()
+        }
         hid.start()
         // Every minute: retry quickly while the mouse is silent, otherwise read every 5 minutes.
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
@@ -119,9 +121,34 @@ final class MouseModel: ObservableObject {
     var charging: Bool { live && hid.status?.charging == true }
     var updatedAt: Date? { hid.updatedAt }
 
-    var menuBarText: String {
-        guard let s = hid.status else { return "–" }
-        return live ? "\(s.battery)%" : "\(s.battery)%?"
+    var menuBarIcon: NSImage {
+        MenuBarIcon.image(level: hid.status?.battery, charging: charging, dimmed: !live, showPercent: showPercent)
+    }
+
+    var showPercent: Bool {
+        get { UserDefaults.standard.bool(forKey: "showPercent") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "showPercent")
+            objectWillChange.send()
+        }
+    }
+
+    /// Whether the mouse is listed with the other accessories in the system battery views.
+    var showInSystemBattery: Bool {
+        get { UserDefaults.standard.bool(forKey: "systemBattery") }
+        set {
+            UserDefaults.standard.set(newValue, forKey: "systemBattery")
+            syncSystemBattery()
+            objectWillChange.send()
+        }
+    }
+
+    private func syncSystemBattery() {
+        if showInSystemBattery, live, let s = hid.status {
+            systemBattery.publish(percent: s.battery, charging: s.charging)
+        } else {
+            systemBattery.withdraw()
+        }
     }
 
     var connectionText: String {
@@ -257,11 +284,9 @@ struct PanelView: View {
 
     private var footer: some View {
         VStack(spacing: 10) {
-            Toggle(isOn: Binding(get: { model.launchAtLogin }, set: { model.launchAtLogin = $0 })) {
-                Text("Launch at login").frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .toggleStyle(.switch)
-            .controlSize(.small)
+            setting("Show percentage in menu bar", Binding(get: { model.showPercent }, set: { model.showPercent = $0 }))
+            setting("Show in system battery list", Binding(get: { model.showInSystemBattery }, set: { model.showInSystemBattery = $0 }))
+            setting("Launch at login", Binding(get: { model.launchAtLogin }, set: { model.launchAtLogin = $0 }))
             HStack {
                 Button {
                     model.refresh()
@@ -274,6 +299,14 @@ struct PanelView: View {
             }
             .controlSize(.small)
         }
+    }
+
+    private func setting(_ title: String, _ isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            Text(title).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.switch)
+        .controlSize(.small)
     }
 
     private func batteryColor(_ s: MouseStatus) -> Color {

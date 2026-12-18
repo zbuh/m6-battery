@@ -3,7 +3,8 @@
 A small native macOS menu bar app for the Keychron M6 mouse. It shows the battery level and lets you
 switch DPI and polling rate without opening Keychron Launcher in Chrome.
 
-- Battery percentage and charging state in the menu bar
+- Battery level in the menu bar, drawn like the system battery icon
+- Lists the mouse next to your other accessories in the macOS battery views (uses a non-public IOKit call; can be turned off)
 - Switch between the DPI stages stored on the mouse
 - Switch polling rate (125 / 500 / 1000 Hz)
 - Works through the Keychron Link-KM 2.4 GHz receiver; USB cable is supported in code but untested
